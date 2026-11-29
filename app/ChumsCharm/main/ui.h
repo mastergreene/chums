@@ -36,3 +36,5 @@ void ui_battery(int pct, bool charging);
 void ui_approval(const char *request_id, const char *text);
 /* The time is set (SNTP): the clock shows. */
 void ui_clock_ready(void);
+/* Setup: the character and the rest give way to these lines, centred. */
+void ui_setup(const char *text);

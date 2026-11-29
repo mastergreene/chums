@@ -24,6 +24,7 @@
 #include "freertos/task.h"
 #include "hub.h"
 #include "nvs_flash.h"
+#include "setup.h"
 #include "ui.h"
 
 static const char *TAG = "charm";
@@ -268,9 +269,16 @@ void app_main(void)
     ui_set_status(g_cfg.name, "connecting");
     board_set_brightness(80);
     if (board_audio_start() != ESP_OK) ui_caption("The speaker or the microphones didn't start.");
-    if (!configured) {   /* no Wi-Fi, hub or token: bin/chums-charm-flash writes them */
-        ui_set_status(g_cfg.name, "not set up");
-        ui_caption("Not set up yet. On the Mac, run bin/chums-charm-flash --settings");
+    /* no Wi-Fi, hub or token (a firmware flashed from a browser), or BOOT pressed in the first 2 s: the setup hotspot
+     * (BOOT held while the board powers on would start the chip's own download mode instead) */
+    bool boot_pressed = false;
+    if (configured) {
+        ui_caption("Press BOOT now for setup");
+        for (int i = 0; i < 20 && !boot_pressed; i++) { vTaskDelay(pdMS_TO_TICKS(100)); boot_pressed = board_boot_down(); }
+        ui_caption("");
+    }
+    if (!configured || boot_pressed) {
+        setup_start();
         return;
     }
 

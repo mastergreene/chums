@@ -6,6 +6,8 @@
 
 #include <stdbool.h>
 
+#include "esp_err.h"
+
 typedef struct {
     char ssid[33];       /* "ssid": the Wi-Fi network (2.4 GHz) */
     char pass[65];       /* "pass": its password */
@@ -20,3 +22,6 @@ extern charm_config_t g_cfg;
 
 /* Reads the settings (after nvs_flash_init). False when the Wi-Fi, the hub or the token is missing. */
 bool config_load(void);
+
+/* Saves settings to NVS and makes them current. */
+esp_err_t config_save(const charm_config_t *c);

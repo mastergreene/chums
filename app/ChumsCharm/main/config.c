@@ -36,3 +36,19 @@ bool config_load(void)
     if (n && g_cfg.hub[n - 1] == '/') g_cfg.hub[n - 1] = 0;
     return g_cfg.ssid[0] && g_cfg.hub[0] && g_cfg.token[0];
 }
+
+esp_err_t config_save(const charm_config_t *c)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("charm", NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    const struct { const char *key; const char *value; } kv[] = {
+        { "ssid", c->ssid }, { "pass", c->pass }, { "hub", c->hub }, { "token", c->token },
+        { "agent", c->agent }, { "name", c->name }, { "tz", c->tz },
+    };
+    for (size_t i = 0; err == ESP_OK && i < sizeof kv / sizeof kv[0]; i++) err = nvs_set_str(h, kv[i].key, kv[i].value);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) g_cfg = *c;
+    return err;
+}

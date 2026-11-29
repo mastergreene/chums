@@ -368,3 +368,18 @@ void ui_clock_ready(void)
     s_clock = true;
     board_unlock();
 }
+
+void ui_setup(const char *text)
+{
+    board_lock(0);
+    lv_obj_t *scr = lv_screen_active();
+    for (int i = lv_obj_get_child_count(scr) - 1; i >= 0; i--) lv_obj_add_flag(lv_obj_get_child(scr, i), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *l = label(scr, &lv_font_montserrat_20, COLOR_TEXT);
+    lv_obj_set_width(l, 280);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    s_caption = l;   /* ui_caption writes here from now on ("Saved. Restarting...") */
+    s_caption_at = 0;
+    board_unlock();
+}

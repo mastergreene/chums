@@ -5,9 +5,9 @@
   bin/chums-charm-flash --settings           the settings only (a new Wi-Fi, token or agent)
   bin/chums-charm-flash --restore FILE       put a backup back (Muse, or Waveshare's firmware)
 
-FIRMWARE is the chums-charm-185b .zip from the repository's Actions page (the "Chums Charm firmware" run), or a folder
-of its files. Without it: app/ChumsCharm/build (after idf.py build), the newest chums-charm-185b*.zip in ~/Downloads,
-or the latest build from GitHub with the gh command.
+FIRMWARE is chums-charm-185b.zip (from the repository's charm-latest release, or its Actions page), or a folder of its
+files. Without it: app/ChumsCharm/build (after idf.py build), the newest chums-charm-185b*.zip in ~/Downloads, or the
+charm-latest release, downloaded.
 
 The settings come from ~/.chums/config.json (the hub's public address and the watch's token) and ~/.chums/agents.json;
 the Wi-Fi is asked for once and kept in ~/.chums/charm.json (readable by you only). Neither the token nor the password
@@ -61,9 +61,17 @@ def firmware_dir(arg, tmp):
             return d
         if arg:
             die(f"{c} doesn't hold the firmware's files ({', '.join(FILES)})")
+    repo = re.sub(r"(^.*github\.com[:/])|(\.git$)", "", subprocess.run(
+        ["git", "-C", ROOT, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip())
+    if not arg and repo:                       # the charm-latest release (.github/workflows/charm.yml): public
+        url = f"https://github.com/{repo}/releases/download/charm-latest/chums-charm-185b.zip"
+        z = os.path.join(tmp, "chums-charm-185b.zip")
+        print(f"-- downloading the latest firmware: {url}")
+        if subprocess.call(["curl", "-fsSL", "--retry", "3", "-o", z, url]) == 0:
+            d = from_zip(z)
+            if all(os.path.exists(path_in(d, f)) for f in FILES):
+                return d
     if not arg and shutil.which("gh"):
-        repo = re.sub(r"(^.*github\.com[:/])|(\.git$)", "", subprocess.run(
-            ["git", "-C", ROOT, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip())
         out = os.path.join(tmp, "gh")
         print(f"-- downloading the latest firmware build from {repo}")
         if subprocess.call(["gh", "run", "download", "-R", repo, "-n", "chums-charm-185b", "-D", out]) == 0:

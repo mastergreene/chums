@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: charm-${{ github.ref }}
-  cancel-in-progress: false   # a build that is running finishes; the next one waits for it
+  cancel-in-progress: true
 
 jobs:
   build:

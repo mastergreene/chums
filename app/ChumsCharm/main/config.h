@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "esp_err.h"
 
@@ -25,3 +26,6 @@ bool config_load(void);
 
 /* Saves settings to NVS and makes them current. */
 esp_err_t config_save(const charm_config_t *c);
+
+/* Copies src into dst (n bytes, NUL included), cut to fit. */
+void config_copy(char *dst, size_t n, const char *src);

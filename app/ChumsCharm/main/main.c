@@ -71,8 +71,9 @@ static void wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
     wifi_config_t cfg = { 0 };
-    snprintf((char *)cfg.sta.ssid, sizeof cfg.sta.ssid, "%s", g_cfg.ssid);
-    snprintf((char *)cfg.sta.password, sizeof cfg.sta.password, "%s", g_cfg.pass);
+    /* the driver's fields need no NUL at full length: 32 and 64 bytes */
+    memcpy(cfg.sta.ssid, g_cfg.ssid, strnlen(g_cfg.ssid, sizeof cfg.sta.ssid));
+    memcpy(cfg.sta.password, g_cfg.pass, strnlen(g_cfg.pass, sizeof cfg.sta.password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());

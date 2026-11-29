@@ -52,3 +52,10 @@ esp_err_t config_save(const charm_config_t *c)
     if (err == ESP_OK) g_cfg = *c;
     return err;
 }
+
+void config_copy(char *dst, size_t n, const char *src)
+{
+    size_t len = strnlen(src, n - 1);
+    memcpy(dst, src, len);
+    dst[len] = 0;
+}

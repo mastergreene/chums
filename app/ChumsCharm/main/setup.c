@@ -154,13 +154,13 @@ static esp_err_t post_save(httpd_req_t *req)
 
     charm_config_t c = g_cfg;
     char v[200];
-    if (form_value(body, "ssid", v, sizeof v)) snprintf(c.ssid, sizeof c.ssid, "%s", v);
-    if (form_value(body, "pass", v, sizeof v) && v[0]) snprintf(c.pass, sizeof c.pass, "%s", v);
-    if (form_value(body, "hub", v, sizeof v)) snprintf(c.hub, sizeof c.hub, "%s", v);
-    if (form_value(body, "token", v, sizeof v) && v[0]) snprintf(c.token, sizeof c.token, "%s", v);
-    if (form_value(body, "agent", v, sizeof v) && v[0]) snprintf(c.agent, sizeof c.agent, "%s", v);
-    if (form_value(body, "name", v, sizeof v) && v[0]) snprintf(c.name, sizeof c.name, "%s", v);
-    if (form_value(body, "tz", v, sizeof v) && v[0]) snprintf(c.tz, sizeof c.tz, "%s", v);
+    if (form_value(body, "ssid", v, sizeof v)) config_copy(c.ssid, sizeof c.ssid, v);
+    if (form_value(body, "pass", v, sizeof v) && v[0]) config_copy(c.pass, sizeof c.pass, v);
+    if (form_value(body, "hub", v, sizeof v)) config_copy(c.hub, sizeof c.hub, v);
+    if (form_value(body, "token", v, sizeof v) && v[0]) config_copy(c.token, sizeof c.token, v);
+    if (form_value(body, "agent", v, sizeof v) && v[0]) config_copy(c.agent, sizeof c.agent, v);
+    if (form_value(body, "name", v, sizeof v) && v[0]) config_copy(c.name, sizeof c.name, v);
+    if (form_value(body, "tz", v, sizeof v) && v[0]) config_copy(c.tz, sizeof c.tz, v);
     if (!c.ssid[0] || !c.hub[0] || !c.token[0]) {
         httpd_resp_set_type(req, "text/html");
         return httpd_resp_sendstr(req, "<meta name=viewport content='width=device-width'><body style='font-family:system-ui'>"
@@ -191,8 +191,8 @@ void setup_start(void)
     snprintf(ssid, sizeof ssid, "Chums-Charm-%02X%02X", mac[4], mac[5]);
     snprintf(pass, sizeof pass, "%08lu", (unsigned long)(esp_random() % 100000000UL));   /* new at every setup */
     wifi_config_t ap = { 0 };
-    snprintf((char *)ap.ap.ssid, sizeof ap.ap.ssid, "%s", ssid);
-    snprintf((char *)ap.ap.password, sizeof ap.ap.password, "%s", pass);
+    memcpy(ap.ap.ssid, ssid, strlen(ssid));
+    memcpy(ap.ap.password, pass, strlen(pass));
     ap.ap.ssid_len = strlen(ssid);
     ap.ap.channel = 6;
     ap.ap.max_connection = 2;

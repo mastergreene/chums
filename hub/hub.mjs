@@ -620,7 +620,7 @@ const tts = {
       .then(() => { log(`speech ${e}${e === 'kokoro' ? ` ${voice}` : ''} ${Date.now() - t0}ms`); this.data.set(id, fs.readFileSync(out)); return out })
       .catch(err => { log('speech failed:', err.message); return null })
     this.jobs.set(id, job)
-    if (this.jobs.size > 60) { const [old] = this.jobs.keys(); this.jobs.delete(old); this.data.delete(old); fs.rm(path.join(SPEECH_DIR, `${old}.m4a`), () => {}) }
+    if (this.jobs.size > 60) { const [old] = this.jobs.keys(); this.jobs.delete(old); this.data.delete(old); for (const ext of ['m4a', 'wav']) fs.rm(path.join(SPEECH_DIR, `${old}.${ext}`), () => {}) }
     return job
   },
   async kokoro(text, voice, out) {
@@ -1066,6 +1066,17 @@ function padToWav(buf) {
   })
 }
 
+/// A reply's voice as 16 kHz mono 16-bit WAV, made once beside its m4a (they're deleted together, with the last 60).
+async function speechWav(m4a) {
+  const wav = m4a.replace(/\.m4a$/, '.wav')
+  if (fs.existsSync(wav)) return wav
+  const tmp = `${wav}.${crypto.randomBytes(4).toString('hex')}.wav`          // two requests at once each write their own
+  await new Promise((resolve, reject) => spawn('ffmpeg', ['-loglevel', 'error', '-i', m4a, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', '-y', tmp])
+    .on('error', reject).on('exit', c => c === 0 ? resolve() : reject(new Error(`ffmpeg ${c}`))))
+  fs.renameSync(tmp, wav)
+  return wav
+}
+
 async function transcribe(buf) {
   const wav = await padToWav(buf)
   const form = new FormData()
@@ -1218,6 +1229,8 @@ const handle = async (req, res) => {
     if (p.startsWith('/v1/speech/') && req.method === 'GET') {        // a reply's voice, waited for while it renders
       const file = await (tts.jobs.get(p.slice(11)) ?? Promise.resolve(null))
       if (!file) return json(res, 404, { error: 'no speech' })
+      // format=wav: 16 kHz mono 16-bit PCM, for a device with no AAC decoder (app/ChumsCharm)
+      if (url.searchParams.get('format') === 'wav') return sendFile(res, await speechWav(file), 'audio/wav')
       return sendFile(res, file, 'audio/mp4')
     }
     const art = p.match(/^\/v1\/artifact\/([0-9a-f]{12})\/(thumb|full|source|view)$/)
@@ -1254,6 +1267,11 @@ const handle = async (req, res) => {
       }
       // a line new to this watch carries its voice (base64 m4a), so it plays without a second request
       const st = publicState()
+      // agent=<id>: only that agent's lines (a device that shows one agent: app/ChumsCharm)
+      const only = url.searchParams.get('agent')
+      if (only) st.spoken = st.spoken.filter(l => l.agent === only)
+      // audio=0: no voices inlined (a device that fetches them as WAV from /v1/speech/<id>?format=wav)
+      if (url.searchParams.get('audio') === '0') return json(res, 200, st)
       // (a watch still on the numbering of a hub that has since restarted gets every line this hub has voiced)
       if (since > 0) st.spoken = st.spoken.map(l => (l.rev > since || since > rev) && tts.data.has(l.id) ? { ...l, audioData: tts.data.get(l.id).toString('base64') } : l)
       return json(res, 200, st)

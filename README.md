@@ -225,6 +225,8 @@ you, point it at [AGENTS.md](AGENTS.md): it lists what the agent can do and what
 - [How it works](docs/architecture.md): network, channel, hooks, speech, agents, souls, the watch and iPhone apps
 - [Characters](docs/characters.md): how each one is made, gestures, adding a character
 - [Codex and other agents](docs/other-agents.md): running agents on Codex, and experimental Copilot and ACP support
+- [Chums Charm](app/ChumsCharm/README.md): firmware for the Waveshare ESP32-S3-Touch-LCD-1.85B, one agent on a round
+  screen, adapted from the Muse Gadget SDK (not yet run on a board)
 - [States](design/STATES.md): every Claude Code hook event and Codex app-server event, and what the watch shows for it
 - [Security](SECURITY.md): tokens and what Tailscale Funnel exposes
 - [AGENTS.md](AGENTS.md): for a coding agent (Claude Code, Codex) that sets Chums up with you: what it does, what

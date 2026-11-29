@@ -2,3 +2,9 @@ Chums
 Copyright 2026 The Chums Authors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE), including the character art.
+
+app/ChumsCharm contains code adapted from the Muse Gadget SDK (https://github.com/facebookincubator/muse-gadget-sdk),
+Copyright (c) Meta Platforms, Inc. and affiliates, licensed under the Apache License, Version 2.0: the Waveshare
+ESP32-S3-Touch-LCD-1.85B board file and its sdkconfig, and the layout of its home screen. The board file's panel init
+sequences and codec setup come from Waveshare's Apache-2.0 BSP for the board. Muse is Meta's; Chums is not affiliated
+with or endorsed by Meta or Waveshare.

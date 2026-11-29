@@ -1,0 +1,9 @@
+# The versions the Muse Gadget SDK builds this board with (esp32/components/muse/idf_component.yml), where it has them.
+dependencies:
+  idf: ">=5.5"
+  lvgl/lvgl: "9.5.0"
+  espressif/esp_lvgl_port: "^2.6.0"
+  espressif/esp_lcd_st77916: "2.0.2"
+  espressif/esp_lcd_touch_cst816s: "==1.1.2"
+  espressif/esp_codec_dev: "~1.5"
+  espressif/cjson: "~1.7"

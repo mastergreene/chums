@@ -155,6 +155,11 @@ for (let i = 0; i < 25; i++) await call(H, '/v1/say', { text: `busy line ${i}`, 
 const lines = (await call(H, '/v1/state')).body.spoken
 ok(lines.some(l => l.agent === DESIGN) && lines.filter(l => l.agent === MAC).length <= 20,
    `25 lines to one agent leave another's in place, and the apps get 20 of each at most (${lines.filter(l => l.agent === MAC).length})`)
+// a device that shows one agent (app/ChumsCharm): only its lines, and no voices inlined
+const one = (await call(H, `/v1/state?since=1&agent=${DESIGN}&audio=0`)).body
+ok(one.spoken.length > 0 && one.spoken.every(l => l.agent === DESIGN) && one.spoken.every(l => !l.audioData) && one.agents.length > 1,
+   `agent= keeps only that agent's lines, audio=0 inlines no voice, the rest of the state is whole (${one.spoken.length} lines)`)
+ok((await call(H, '/v1/speech/nonesuch?format=wav')).status === 404, 'a voice that was never rendered is a 404 as WAV too')
 // a message is a message: what /v1/say takes is cut at 4000 characters
 await call(H, '/v1/say', { text: 'x '.repeat(5000), agent: MAC })
 const huge = (await call(H, `/channel/next?sessionId=${nid}`)).body.items.filter(it => it.type === 'order').pop()

@@ -36,3 +36,11 @@ design/noodle/renders/preview.log
 # logs
 *.log
 .claude/
+
+# the 1.85B firmware (app/ChumsCharm): its config holds the watch token and the Wi-Fi password; the build is local
+app/ChumsCharm/main/charm_config.h
+app/ChumsCharm/build/
+app/ChumsCharm/managed_components/
+app/ChumsCharm/sdkconfig
+app/ChumsCharm/sdkconfig.old
+app/ChumsCharm/dependencies.lock

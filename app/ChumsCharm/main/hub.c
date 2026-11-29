@@ -6,7 +6,7 @@
 
 #include "board.h"
 #include "cJSON.h"
-#include "charm_config.h"
+#include "config.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -19,7 +19,7 @@ static const char *TAG = "hub";
 static esp_http_client_handle_t open_client(const char *path, esp_http_client_method_t method, int timeout_ms)
 {
     char url[256];
-    snprintf(url, sizeof url, "%s%s", CHARM_HUB_URL, path);
+    snprintf(url, sizeof url, "%s%s", g_cfg.hub, path);
     const esp_http_client_config_t cfg = {
         .url = url,
         .method = method,
@@ -30,9 +30,11 @@ static esp_http_client_handle_t open_client(const char *path, esp_http_client_me
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return NULL;
-    esp_http_client_set_header(c, "Authorization", "Bearer " CHARM_TOKEN);
+    char auth[112];
+    snprintf(auth, sizeof auth, "Bearer %s", g_cfg.token);
+    esp_http_client_set_header(c, "Authorization", auth);   /* esp_http_client copies it */
     esp_http_client_set_header(c, "X-Chums-Device", HUB_DEVICE);
-    esp_http_client_set_header(c, "X-Chums-Agent", CHARM_AGENT);
+    esp_http_client_set_header(c, "X-Chums-Agent", g_cfg.agent);
     return c;
 }
 
@@ -59,7 +61,7 @@ static void copy(char *dst, size_t n, const cJSON *item)
 esp_err_t hub_poll(int since, hub_state_t *out)
 {
     char path[128];
-    snprintf(path, sizeof path, "/v1/state?since=%d&agent=%s&audio=0", since, CHARM_AGENT);
+    snprintf(path, sizeof path, "/v1/state?since=%d&agent=%s&audio=0", since, g_cfg.agent);
     esp_http_client_handle_t c = open_client(path, HTTP_METHOD_GET, 30000);
     if (!c) return ESP_ERR_NO_MEM;
     esp_err_t err = esp_http_client_open(c, 0);
@@ -75,19 +77,19 @@ esp_err_t hub_poll(int since, hub_state_t *out)
     memset(out, 0, sizeof *out);
     out->rev = cJSON_GetObjectItem(root, "rev") ? cJSON_GetObjectItem(root, "rev")->valueint : 0;
     snprintf(out->status, sizeof out->status, "offline");
-    snprintf(out->name, sizeof out->name, "%s", CHARM_AGENT);
+    snprintf(out->name, sizeof out->name, "%s", g_cfg.agent);
 
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItem(root, "agents")) {
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(a, "id"));
-        if (!id || strcmp(id, CHARM_AGENT)) continue;
+        if (!id || strcmp(id, g_cfg.agent)) continue;
         copy(out->name, sizeof out->name, cJSON_GetObjectItem(a, "name"));
         copy(out->status, sizeof out->status, cJSON_GetObjectItem(a, "status"));
         out->needs = cJSON_IsTrue(cJSON_GetObjectItem(a, "needs"));
     }
     cJSON_ArrayForEach(a, cJSON_GetObjectItem(root, "approvals")) {
         const char *who = cJSON_GetStringValue(cJSON_GetObjectItem(a, "session"));
-        if (!who || strcmp(who, CHARM_AGENT) || out->approval_id[0]) continue;
+        if (!who || strcmp(who, g_cfg.agent) || out->approval_id[0]) continue;
         copy(out->approval_id, sizeof out->approval_id, cJSON_GetObjectItem(a, "requestId"));
         const cJSON *summary = cJSON_GetObjectItem(a, "summary");
         copy(out->approval_text, sizeof out->approval_text,

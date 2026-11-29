@@ -10,7 +10,7 @@
 #include <time.h>
 
 #include "board.h"
-#include "charm_config.h"
+#include "config.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -70,8 +70,8 @@ static void wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL));
     wifi_config_t cfg = { 0 };
-    snprintf((char *)cfg.sta.ssid, sizeof cfg.sta.ssid, "%s", CHARM_WIFI_SSID);
-    snprintf((char *)cfg.sta.password, sizeof cfg.sta.password, "%s", CHARM_WIFI_PASSWORD);
+    snprintf((char *)cfg.sta.ssid, sizeof cfg.sta.ssid, "%s", g_cfg.ssid);
+    snprintf((char *)cfg.sta.password, sizeof cfg.sta.password, "%s", g_cfg.pass);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -199,7 +199,7 @@ static void poll_task(void *arg)
     for (;;) {
         xEventGroupWaitBits(s_net, NET_UP, pdFALSE, pdTRUE, portMAX_DELAY);
         if (hub_poll(since, &st) != ESP_OK) {
-            if (++fails >= 2) { s_online = false; ui_set_status(CHARM_AGENT_NAME, "can't reach the hub"); }
+            if (++fails >= 2) { s_online = false; ui_set_status(g_cfg.name, "can't reach the hub"); }
             vTaskDelay(pdMS_TO_TICKS(fails < 5 ? 2000 : 10000));
             continue;
         }
@@ -260,16 +260,22 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    bool configured = config_load();
     ESP_ERROR_CHECK(board_init());
     if (!board_display_start()) { ESP_LOGE(TAG, "no display"); abort(); }
     const ui_callbacks_t cb = { .talk_begin = talk_begin, .talk_end = talk_end, .verdict = verdict };
     ui_start(&cb);
-    ui_set_status(CHARM_AGENT_NAME, "connecting");
+    ui_set_status(g_cfg.name, "connecting");
     board_set_brightness(80);
     if (board_audio_start() != ESP_OK) ui_caption("The speaker or the microphones didn't start.");
+    if (!configured) {   /* no Wi-Fi, hub or token: bin/chums-charm-flash writes them */
+        ui_set_status(g_cfg.name, "not set up");
+        ui_caption("Not set up yet. On the Mac, run bin/chums-charm-flash --settings");
+        return;
+    }
 
     wifi_start();
-    setenv("TZ", CHARM_TZ, 1);
+    setenv("TZ", g_cfg.tz, 1);
     tzset();
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     esp_netif_sntp_init(&sntp);

@@ -1,0 +1,46 @@
+name: Chums Charm firmware
+
+# Builds the 1.85B firmware (app/ChumsCharm) with ESP-IDF and keeps the files bin/chums-charm-flash writes to the board.
+# The firmware holds no settings or token: those are written beside it, on the Mac.
+on:
+  push:
+    paths: [.github/workflows/charm.yml, 'app/ChumsCharm/**']
+  pull_request:
+    paths: [.github/workflows/charm.yml, 'app/ChumsCharm/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: charm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build for the ESP32-S3-Touch-LCD-1.85B
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build (ESP-IDF v6.0.3)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.0.3
+          target: esp32s3
+          path: app/ChumsCharm
+          command: idf.py build && idf.py merge-bin -o chums-charm-merged.bin
+      - name: Collect the files to flash
+        run: |
+          b=app/ChumsCharm/build
+          mkdir -p dist
+          cp "$b/bootloader/bootloader.bin" "$b/partition_table/partition-table.bin" "$b/chums-charm.bin" "$b/flasher_args.json" dist/
+          cp "$(find "$b" -name chums-charm-merged.bin | head -1)" dist/
+          echo "${GITHUB_SHA::7}" > dist/version.txt
+          ls -la dist
+          python3 -c "import json; a=json.load(open('dist/flasher_args.json')); print(a['flash_files'])"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chums-charm-185b
+          path: dist/
+          if-no-files-found: error

@@ -4,8 +4,8 @@ Firmware that turns the Waveshare ESP32-S3-Touch-LCD-1.85B into a Chums device f
 Hold the screen (or BOOT) to talk. Let go to send. The hub transcribes the clip, the agent answers, and the board shows
 the answer and says it in the agent's voice.
 
-Status: written for the board but not yet built or run on one. Build errors and hardware problems are expected on the
-first try; report them with the `idf.py monitor` output.
+Status: GitHub builds it (`.github/workflows/charm.yml`), but it has not yet run on a board. Problems on the first try
+are expected; `idf.py monitor` (or any serial monitor at 115200) shows the board's log.
 
 ## What it borrows from Muse
 
@@ -16,6 +16,7 @@ Chums Charm takes from it:
 | --- | --- |
 | The 1.85B board file: pins, the ST77916 panel's two init sequences (from Waveshare's BSP), the ES8311/ES7210 codec setup, the BQ27220 battery reading | `main/board.c`, `main/waveshare_185b_init.h` |
 | The sdkconfig for the board: 16 MB flash, 8 MB octal PSRAM, TLS buffers in PSRAM | `sdkconfig.defaults` |
+| One firmware for every board, its settings written beside it at flash time | `main/config.c` (the NVS namespace `charm`), `bin/chums-charm-flash` |
 | The home screen's layout and palette: battery at the top, the time, a state line, the character at about half the screen with a hold region over it, the mic ring on the rim, a caption below; the 250 ms hold before talking | `main/ui.c` |
 
 It does not take Muse's runtime, its pairing, its servers or the Muse character. The board talks only to your Chums
@@ -35,37 +36,38 @@ hub, and the character is Chums's Garfield (`tools/charm-sprites.mjs` draws it f
 The caption under it is the agent's latest line, or what you said. Replies to what you said on the board are said on
 the board. Replies to the watch or the iPhone are shown here but not said here.
 
-## Set it up
+## Flash it
 
-You need the hub running with Tailscale Funnel (steps 1 to 5 of [docs/setup.md](../../docs/setup.md)), a 2.4 GHz
-Wi-Fi network, a USB-C data cable, and ESP-IDF v6.0 or v5.5
-([install guide](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/)).
+You need the hub running with Tailscale Funnel (steps 1 to 5 of [docs/setup.md](../../docs/setup.md)), uv
+(`brew install uv`), a 2.4 GHz Wi-Fi network and a USB-C data cable. You don't need ESP-IDF: GitHub builds the
+firmware.
 
 1. Add the agent to `~/.chums/agents.json` if it isn't there. [docs/other-agents.md](../../docs/other-agents.md) shows
    a Garfield entry. Restart the hub and run `bin/chums-doctor`: section 3 checks the file.
-2. Back up the firmware on the board (Muse, or Waveshare's), so you can put it back:
+2. Download the firmware: on the repository's Actions page, open the latest **Chums Charm firmware** run and download
+   **chums-charm-185b** under Artifacts. It lands in `~/Downloads` as `chums-charm-185b.zip`. (With the `gh` command
+   signed in, skip this: the script downloads it.)
+3. Plug the board into the Mac and run:
 
    ```bash
-   esptool.py --chip esp32s3 read_flash 0 0x1000000 charm-backup.bin
+   bin/chums-charm-flash
    ```
 
-3. Write the board's config. It asks for the Wi-Fi network and its password, and writes
-   `app/ChumsCharm/main/charm_config.h` (git-ignored: it holds the watch token and the Wi-Fi password):
+   It asks for the Wi-Fi network and its password once (kept in `~/.chums/charm.json`, readable by you only). The first
+   time, it saves everything on the board to `~/.chums/charm-backup-<board>.bin` (a few minutes), so Muse can go back
+   on. Then it writes the firmware and the board's settings: the Wi-Fi, the hub's address, the watch's token and the
+   agent. The firmware file itself holds no token.
 
-   ```bash
-   tools/gen-charm-config.sh garfield
-   ```
+How to know it worked: the board restarts and shows the time and "Garfield - here". Hold the screen, say "What folder
+are you in?", and let go. The hub's log shows `utterance … -> order`, and the board says the answer.
 
-4. Build, flash and watch the log:
+If the board isn't found or doesn't answer: hold BOOT, press and release RESET, let go of BOOT, and run it again.
 
-   ```bash
-   cd app/ChumsCharm && idf.py set-target esp32s3 && idf.py build flash monitor
-   ```
-
-How to know it worked: the screen shows the time and "Garfield - here". Hold the screen, say "What folder are you
-in?", and let go. The hub's log shows `utterance … -> order`, and the board says the answer.
-
-To put the old firmware back: `esptool.py --chip esp32s3 write_flash 0 charm-backup.bin`.
+| To | Run |
+| --- | --- |
+| Change the Wi-Fi, after a new token, or for another agent | `bin/chums-charm-flash --settings` (delete `~/.chums/charm.json` first for a new Wi-Fi; `--agent ID` for another agent) |
+| Put Muse (or Waveshare's firmware) back | `bin/chums-charm-flash --restore ~/.chums/charm-backup-<board>.bin` |
+| Flash a firmware you built yourself | `cd app/ChumsCharm && idf.py set-target esp32s3 && idf.py build`, then `bin/chums-charm-flash` (it uses `app/ChumsCharm/build`) |
 
 ## How it talks to the hub
 

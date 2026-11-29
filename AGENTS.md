@@ -20,8 +20,9 @@ Funnel. Some steps need the user's hands, accounts and devices; you do the rest 
   the watch token is also in `app/ChumsWatch/HubConfig.swift`. Don't `cat` either file or show them in a diff. To see
   which keys are set: `python3 -c 'import json,os; print(sorted(json.load(open(os.path.expanduser("~/.chums/config.json")))))'`.
   If a token was shown anywhere, tell the user and follow "Rotating a token" in [SECURITY.md](SECURITY.md).
-- Don't commit the generated files: `app/ChumsWatch/HubConfig.swift`, `app/ChumsCharm/main/charm_config.h` (it also
-  holds the Wi-Fi password), `channel/mcp.json`, `channel/hooks.json` (all git-ignored).
+- Don't commit the generated files: `app/ChumsWatch/HubConfig.swift`, `channel/mcp.json`, `channel/hooks.json` (all
+  git-ignored). `~/.chums/charm.json` holds the Wi-Fi password `bin/chums-charm-flash` writes to the 1.85B: don't
+  print it either.
 - Don't paste the output of `claude auth status`: it contains the account's email. Report only whether it is signed in.
 - Ask before anything outside this checkout that is hard to undo, puts something on the internet or changes what runs
   at login: `bin/chums-setup --launchd`, `bin/chums-agents install`, `bin/chums-tunnel` (it publishes the hub's watch

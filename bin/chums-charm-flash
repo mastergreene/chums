@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Flash Chums Charm onto a Waveshare ESP32-S3-Touch-LCD-1.85B plugged in by USB (app/ChumsCharm/README.md).
+
+  bin/chums-charm-flash [FIRMWARE]           the firmware and the board's settings
+  bin/chums-charm-flash --settings           the settings only (a new Wi-Fi, token or agent)
+  bin/chums-charm-flash --restore FILE       put a backup back (Muse, or Waveshare's firmware)
+
+FIRMWARE is the chums-charm-185b .zip from the repository's Actions page (the "Chums Charm firmware" run), or a folder
+of its files. Without it: app/ChumsCharm/build (after idf.py build), the newest chums-charm-185b*.zip in ~/Downloads,
+or the latest build from GitHub with the gh command.
+
+The settings come from ~/.chums/config.json (the hub's public address and the watch's token) and ~/.chums/agents.json;
+the Wi-Fi is asked for once and kept in ~/.chums/charm.json (readable by you only). Neither the token nor the password
+is printed. The first time, the whole flash of the board is saved to ~/.chums/charm-backup-<board>.bin.
+Options: --agent ID (default garfield), --port PORT, --no-backup. Needs uv (brew install uv): it runs esptool.
+"""
+import argparse, csv, getpass, glob, json, os, re, shutil, struct, subprocess, sys, tempfile, zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+HOME = os.path.expanduser("~/.chums")
+ESPTOOL = ["uvx", "--quiet", "--from", "esptool>=5,<6", "esptool", "--chip", "esp32s3"]
+NVS_GEN = ["uv", "run", "--quiet", "--no-project", "--with", "esp-idf-nvs-partition-gen",
+           "python", "-m", "esp_idf_nvs_partition_gen", "generate"]
+FLASH_SIZE = 0x1000000            # the 1.85B's 16 MB
+FILES = ["bootloader.bin", "partition-table.bin", "chums-charm.bin", "flasher_args.json"]
+
+
+def die(msg):
+    sys.exit(f"chums-charm-flash: {msg}")
+
+
+def run(cmd, what):
+    print(f"-- {what}")
+    if subprocess.call(cmd) != 0:
+        die(f"{what} failed. If the board wasn't found or didn't answer: hold BOOT, press and release RESET, let go "
+            "of BOOT, and run this again.")
+
+
+# ----- the firmware -----
+def firmware_dir(arg, tmp):
+    """A folder holding FILES, from the argument or the usual places."""
+    def from_zip(z):
+        out = os.path.join(tmp, "fw")
+        with zipfile.ZipFile(z) as f:
+            f.extractall(out)
+        return out
+    candidates = []
+    if arg:
+        candidates.append(arg)
+    else:
+        local = os.path.join(ROOT, "app/ChumsCharm/build")
+        if os.path.exists(os.path.join(local, "flasher_args.json")):
+            candidates.append(local)
+        zips = sorted(glob.glob(os.path.expanduser("~/Downloads/chums-charm-185b*.zip")), key=os.path.getmtime)
+        candidates += zips[-1:]
+    for c in candidates:
+        c = os.path.expanduser(c)
+        d = from_zip(c) if c.endswith(".zip") else c
+        if all(os.path.exists(path_in(d, f)) for f in FILES):
+            print(f"-- the firmware: {c}")
+            return d
+        if arg:
+            die(f"{c} doesn't hold the firmware's files ({', '.join(FILES)})")
+    if not arg and shutil.which("gh"):
+        repo = re.sub(r"(^.*github\.com[:/])|(\.git$)", "", subprocess.run(
+            ["git", "-C", ROOT, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip())
+        out = os.path.join(tmp, "gh")
+        print(f"-- downloading the latest firmware build from {repo}")
+        if subprocess.call(["gh", "run", "download", "-R", repo, "-n", "chums-charm-185b", "-D", out]) == 0:
+            return out
+    die("no firmware found. Download chums-charm-185b from the latest \"Chums Charm firmware\" run on the repository's "
+        "Actions page (it lands in ~/Downloads), or build it: cd app/ChumsCharm && idf.py build")
+
+
+def path_in(d, name):
+    """A firmware file: flat (the Actions download) or where idf.py puts it (a build folder)."""
+    flat = os.path.join(d, name)
+    nested = {"bootloader.bin": "bootloader/bootloader.bin", "partition-table.bin": "partition_table/partition-table.bin"}
+    return flat if os.path.exists(flat) or name not in nested else os.path.join(d, nested[name])
+
+
+def nvs_partition(table):
+    """The offset and size of the "nvs" partition in a partition-table.bin (32-byte entries, magic 0xAA50)."""
+    data = open(table, "rb").read()
+    for i in range(0, len(data) - 31, 32):
+        magic, ptype, sub, off, size, label = struct.unpack("<HBBII16s", data[i:i + 28])
+        if magic != 0x50AA:
+            break
+        if ptype == 1 and sub == 2:            # data, nvs
+            return off, size
+    die("the partition table has no nvs partition")
+
+
+# ----- the settings -----
+def settings(agent):
+    try:
+        cfg = json.load(open(os.path.join(HOME, "config.json")))
+    except FileNotFoundError:
+        die("no ~/.chums/config.json yet: start the hub once (bin/chums-hub), it writes one")
+    if not cfg.get("publicURL"):
+        die("no publicURL in ~/.chums/config.json yet: run bin/chums-tunnel first (the board reaches the hub through it)")
+    try:
+        agents = json.load(open(os.path.join(HOME, "agents.json")))
+        agents = agents.get("agents", agents) if isinstance(agents, dict) else agents
+    except FileNotFoundError:
+        agents = []
+    entry = next((a for a in agents if a.get("id") == agent), None)
+    if entry is None:
+        print(f"note: no agent \"{agent}\" in ~/.chums/agents.json yet; the board shows it asleep until there is one "
+              "(docs/other-agents.md shows a Garfield entry)")
+    wifi_file = os.path.join(HOME, "charm.json")
+    try:
+        wifi = json.load(open(wifi_file))
+    except FileNotFoundError:
+        wifi = {}
+    if os.environ.get("CHUMS_WIFI_SSID"):
+        wifi = {"ssid": os.environ["CHUMS_WIFI_SSID"], "pass": os.environ.get("CHUMS_WIFI_PASSWORD", "")}
+    if not wifi.get("ssid"):
+        wifi["ssid"] = input("The Wi-Fi network the board joins (2.4 GHz): ").strip()
+        wifi["pass"] = getpass.getpass("Its password (not shown): ")
+    if len(wifi["ssid"].encode()) > 32 or len(wifi["pass"].encode()) > 64:
+        die("a Wi-Fi network name is at most 32 bytes and its password at most 64")
+    with os.fdopen(os.open(wifi_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        os.fchmod(f.fileno(), 0o600)
+        json.dump(wifi, f)
+    try:                                       # this Mac's time zone, as a POSIX rule: its zoneinfo file's last line
+        tz = open("/etc/localtime", "rb").read().rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("ascii")
+    except (OSError, UnicodeDecodeError):
+        tz = ""
+    if not re.fullmatch(r"[\x21-\x7e]{3,60}", tz):
+        tz = "UTC0"
+    return {
+        "ssid": wifi["ssid"], "pass": wifi["pass"], "hub": cfg["publicURL"].rstrip("/"), "token": cfg["watchToken"],
+        "agent": agent, "name": ((entry or {}).get("name") or agent.capitalize())[:31], "tz": tz,
+    }
+
+
+def nvs_image(values, size, tmp):
+    """The settings as an NVS partition image, made by Espressif's generator."""
+    src, out = os.path.join(tmp, "charm.csv"), os.path.join(tmp, "nvs.bin")
+    with os.fdopen(os.open(src, os.O_WRONLY | os.O_CREAT, 0o600), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["key", "type", "encoding", "value"])
+        w.writerow(["charm", "namespace", "", ""])
+        for k, v in values.items():
+            w.writerow([k, "data", "string", v])
+    print("-- writing the board's settings")
+    if subprocess.call(NVS_GEN + [src, out, hex(size)], stdout=subprocess.DEVNULL) != 0:
+        die("making the settings image failed")
+    return out
+
+
+# ----- the board -----
+def find_port(arg):
+    if arg:
+        return arg
+    ports = sorted(glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/ttyACM*"))
+    if not ports:
+        die("no board found. Plug the 1.85B in with a USB-C data cable (some cables only charge).")
+    if len(ports) > 1:
+        die(f"more than one USB serial port: {', '.join(ports)}. Choose with --port.")
+    return ports[0]
+
+
+def board_id(port):
+    out = subprocess.run(ESPTOOL + ["--port", port, "read-mac"], capture_output=True, text=True).stdout
+    m = re.search(r"MAC:\s*([0-9a-f:]{17})", out, re.I)
+    if not m:
+        die("the board didn't answer. Hold BOOT, press and release RESET, let go of BOOT, and run this again.")
+    return m.group(1).replace(":", "")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("firmware", nargs="?")
+    ap.add_argument("--settings", action="store_true", help="write the settings only")
+    ap.add_argument("--restore", metavar="FILE", help="write a backup back to the board")
+    ap.add_argument("--agent", default="garfield")
+    ap.add_argument("--port")
+    ap.add_argument("--no-backup", action="store_true")
+    a = ap.parse_args()
+    if not shutil.which("uv"):
+        die("uv isn't installed: brew install uv")
+    port = find_port(a.port)
+    if a.restore:
+        run(ESPTOOL + ["--port", port, "--baud", "921600", "write-flash", "0x0", os.path.expanduser(a.restore)],
+            "writing the backup back")
+        return print("Done: the board runs what the backup held.")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chmod(tmp, 0o700)
+        fw = None if a.settings else firmware_dir(a.firmware, tmp)
+        values = settings(a.agent)
+        table = path_in(fw, "partition-table.bin") if fw else None
+        nvs_off, nvs_size = nvs_partition(table) if table else (0x9000, 0x6000)   # app/ChumsCharm/partitions.csv
+        nvs = nvs_image(values, nvs_size, tmp)
+
+        mac = board_id(port)
+        print(f"-- the board: {mac} on {port}")
+        backup = os.path.join(HOME, f"charm-backup-{mac}.bin")
+        if not a.no_backup and not a.settings and not os.path.exists(backup):
+            run(ESPTOOL + ["--port", port, "--baud", "921600", "read-flash", "0", hex(FLASH_SIZE), backup],
+                f"saving what's on the board now to {backup} (a few minutes, once)")
+
+        pairs = []
+        if fw:
+            args = json.load(open(path_in(fw, "flasher_args.json")))
+            for off, rel in args["flash_files"].items():
+                pairs += [off, path_in(fw, os.path.basename(rel))]
+        pairs += [hex(nvs_off), nvs]
+        run(ESPTOOL + ["--port", port, "--baud", "921600", "write-flash"] + pairs,
+            "writing the firmware and the settings" if fw else "writing the settings")
+    print(f"Done. The board restarts, joins {values['ssid']} and shows {values['name']}. "
+          "Hold the screen (or BOOT) to talk; let go to send.")
+    if os.path.exists(backup if not a.settings else ""):
+        print(f"To put the old firmware back: bin/chums-charm-flash --restore {backup}")
+
+
+if __name__ == "__main__":
+    main()
